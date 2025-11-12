@@ -37,6 +37,21 @@
       "commandName": "delete_element",
       "description": "Deletes elements using ElementId",
       "assemblyPath": "SampleCommandSet.dll"
+    },
+    {
+      "commandName": "get_parameters",
+      "description": "Batch read parameters of elements",
+      "assemblyPath": "SampleCommandSet.dll"
+    },
+    {
+      "commandName": "set_parameters",
+      "description": "Batch write parameters of elements (supports dryRun)",
+      "assemblyPath": "SampleCommandSet.dll"
+    },
+    {
+      "commandName": "find_elements",
+      "description": "Find elements by category/class/parameter filters",
+      "assemblyPath": "SampleCommandSet.dll"
     }
   ]
 }

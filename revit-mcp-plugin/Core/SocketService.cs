@@ -11,6 +11,7 @@ using RevitMCPSDK.API.Models.JsonRPC;
 using RevitMCPSDK.API.Interfaces;
 using revit_mcp_plugin.Configuration;
 using revit_mcp_plugin.Utils;
+using System.Collections.Generic;
 
 namespace revit_mcp_plugin.Core
 {
@@ -239,6 +240,60 @@ namespace revit_mcp_plugin.Core
                     );
                 }
 
+                // Built-in method: list registered commands
+                if (string.Equals(request.Method, "list_registered_commands", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        var commands = _commandRegistry.GetRegisteredCommands();
+                        return CreateSuccessResponse(request.Id, new { commands });
+                    }
+                    catch (Exception ex)
+                    {
+                        return CreateErrorResponse(request.Id, JsonRPCErrorCodes.InternalError, ex.Message);
+                    }
+                }
+
+                // Built-in method: get command parameter JSON Schema
+                if (string.Equals(request.Method, "get_command_schema", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        var allSchemas = BuildCommandSchemas();
+                        var p = request.GetParamsObject();
+                        var methodName = p?["method"]?.Value<string>();
+                        var methodsArray = p?["methods"]?.ToObject<List<string>>();
+
+                        Dictionary<string, object> resultSchemas;
+                        if (!string.IsNullOrEmpty(methodName))
+                        {
+                            resultSchemas = new Dictionary<string, object>();
+                            if (allSchemas.TryGetValue(methodName, out var schema))
+                                resultSchemas[methodName] = schema;
+                        }
+                        else if (methodsArray != null && methodsArray.Count > 0)
+                        {
+                            resultSchemas = new Dictionary<string, object>();
+                            foreach (var m in methodsArray)
+                            {
+                                if (allSchemas.TryGetValue(m, out var schema))
+                                    resultSchemas[m] = schema;
+                            }
+                        }
+                        else
+                        {
+                            // No method specified: return all schemas
+                            resultSchemas = allSchemas;
+                        }
+
+                        return CreateSuccessResponse(request.Id, new { schemas = resultSchemas });
+                    }
+                    catch (Exception ex)
+                    {
+                        return CreateErrorResponse(request.Id, JsonRPCErrorCodes.InternalError, ex.Message);
+                    }
+                }
+
                 // 查找命令
                 // Search for the command in the registry.
                 if (!_commandRegistry.TryGetCommand(request.Method, out var command))
@@ -307,6 +362,211 @@ namespace revit_mcp_plugin.Core
             };
 
             return response.ToJson();
+        }
+
+        private Dictionary<string, object> BuildCommandSchemas()
+        {
+            // JSON Schema (draft-07-like) for known methods
+            var schemas = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["list_registered_commands"] = new
+                {
+                    title = "List Registered Commands",
+                    type = "object",
+                    properties = new { },
+                    additionalProperties = false,
+                    required = new string[] { }
+                },
+                ["get_command_schema"] = new
+                {
+                    title = "Get Command Schema",
+                    type = "object",
+                    properties = new
+                    {
+                        method = new { type = "string", description = "Single method name" },
+                        methods = new { type = "array", items = new { type = "string" }, description = "Multiple method names" }
+                    },
+                    additionalProperties = false
+                },
+                ["say_hello"] = new
+                {
+                    title = "Say Hello",
+                    type = "object",
+                    properties = new { },
+                    additionalProperties = false,
+                    required = new string[] { }
+                },
+                ["get_current_view_info"] = new
+                {
+                    title = "Get Current View Info",
+                    type = "object",
+                    properties = new { },
+                    additionalProperties = false,
+                    required = new string[] { }
+                },
+                ["get_selected_elements"] = new
+                {
+                    title = "Get Selected Elements",
+                    type = "object",
+                    properties = new
+                    {
+                        limit = new { type = "integer", minimum = 1, description = "Max elements to return" }
+                    },
+                    additionalProperties = false
+                },
+                ["get_available_family_types"] = new
+                {
+                    title = "Get Available Family Types",
+                    type = "object",
+                    properties = new
+                    {
+                        categoryList = new { type = "array", items = new { type = "string" }, description = "BuiltInCategory names" },
+                        familyNameFilter = new { type = "string" },
+                        limit = new { type = "integer", minimum = 1 }
+                    },
+                    additionalProperties = false
+                },
+                ["get_current_view_elements"] = new
+                {
+                    title = "Get Current View Elements",
+                    type = "object",
+                    properties = new
+                    {
+                        modelCategoryList = new { type = "array", items = new { type = "string" } },
+                        annotationCategoryList = new { type = "array", items = new { type = "string" } },
+                        includeHidden = new { type = "boolean", @default = false },
+                        limit = new { type = "integer", @default = 100, minimum = 1 }
+                    },
+                    additionalProperties = false
+                },
+                ["create_Wall"] = new
+                {
+                    title = "Create Wall",
+                    type = "object",
+                    properties = new
+                    {
+                        startX = new { type = "number" },
+                        startY = new { type = "number" },
+                        endX = new { type = "number" },
+                        endY = new { type = "number" },
+                        height = new { type = "number" },
+                        thickness = new { type = "number" }
+                    },
+                    required = new [] { "startX", "startY", "endX", "endY", "height", "thickness" },
+                    additionalProperties = false
+                },
+                ["delete_element"] = new
+                {
+                    title = "Delete Element",
+                    type = "object",
+                    properties = new
+                    {
+                        elementIds = new { type = "array", items = new { type = "string" } }
+                    },
+                    required = new [] { "elementIds" },
+                    additionalProperties = false
+                },
+                ["get_parameters"] = new
+                {
+                    title = "Get Parameters",
+                    type = "object",
+                    properties = new
+                    {
+                        elementIds = new { type = "array", items = new { type = "string" }, description = "ElementId strings" },
+                        paramNames = new { type = "array", items = new { type = "string" }, description = "If omitted, returns all" }
+                    },
+                    required = new [] { "elementIds" },
+                    additionalProperties = false
+                },
+                ["set_parameters"] = new
+                {
+                    title = "Set Parameters",
+                    type = "object",
+                    properties = new
+                    {
+                        dryRun = new { type = "boolean", @default = false },
+                        updates = new
+                        {
+                            type = "array",
+                            items = new
+                            {
+                                type = "object",
+                                properties = new
+                                {
+                                    elementId = new { type = "string" },
+                                    parameters = new
+                                    {
+                                        type = "array",
+                                        items = new
+                                        {
+                                            type = "object",
+                                            properties = new
+                                            {
+                                                name = new { type = "string" },
+                                                value = new { } // any
+                                            },
+                                            required = new [] { "name", "value" },
+                                            additionalProperties = false
+                                        }
+                                    }
+                                },
+                                required = new [] { "elementId", "parameters" },
+                                additionalProperties = false
+                            }
+                        }
+                    },
+                    required = new [] { "updates" },
+                    additionalProperties = false
+                },
+                ["find_elements"] = new
+                {
+                    title = "Find Elements",
+                    type = "object",
+                    properties = new
+                    {
+                        categoryList = new { type = "array", items = new { type = "string" } },
+                        classList = new { type = "array", items = new { type = "string" } },
+                        viewId = new { type = "integer" },
+                        onlyVisible = new { type = "boolean", @default = true },
+                        limit = new { type = "integer", @default = 200, minimum = 1 },
+                        paramFilters = new
+                        {
+                            type = "array",
+                            items = new
+                            {
+                                type = "object",
+                                properties = new
+                                {
+                                    name = new { type = "string" },
+                                    op = new { type = "string", @enum = new [] { "equals", "contains", "gt", "lt" } },
+                                    value = new { type = "string" }
+                                },
+                                required = new [] { "name", "op", "value" },
+                                additionalProperties = false
+                            }
+                        }
+                    },
+                    additionalProperties = false
+                }
+            };
+
+            // Return schemas only for currently registered commands (built-ins excepted)
+            var filtered = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (var kv in schemas)
+            {
+                if (kv.Key == "get_command_schema" || kv.Key == "list_registered_commands")
+                {
+                    filtered[kv.Key] = kv.Value;
+                    continue;
+                }
+
+                if (_commandRegistry.TryGetCommand(kv.Key, out var _))
+                {
+                    filtered[kv.Key] = kv.Value;
+                }
+            }
+
+            return filtered;
         }
     }
 }
